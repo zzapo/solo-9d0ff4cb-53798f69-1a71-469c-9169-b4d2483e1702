@@ -68,6 +68,9 @@ int melt_run_sweep(const melt_case_t* input, melt_result_t* result) {
         result->rows[i].final_depth  = src.finalDepth;
         result->rows[i].front_at_end = src.frontAtEnd;
         result->rows[i].qualified    = src.qualified ? 1 : 0;
+        result->rows[i].far_end_arrival_time = src.farEndArrivalTime;
+        result->rows[i].front_recompute = src.frontRecompute ? 1 : 0;
+        result->rows[i].depth_recompute = src.depthRecompute ? 1 : 0;
     }
 
     std::string warn;

@@ -17,16 +17,47 @@ function renderTable(tbodyId, rows, targetLo, targetHi) {
   for (const r of rows) {
     const tr = document.createElement("tr");
     if (r.qualified) tr.classList.add("qualified");
+    if (r.depth_recompute) tr.classList.add("recompute");
     const inBand = r.final_depth_mm >= targetLo && r.final_depth_mm <= targetHi;
+    const frontCell = r.front_recompute
+      ? `${r.front_at_end_mm.toFixed(4)}<span class="flag warn" title="界面已到计算域远端，需放大域长复算">待复算</span>`
+      : r.front_at_end_mm.toFixed(4);
+    const depthCell = r.depth_recompute
+      ? `${r.final_depth_mm.toFixed(4)}<span class="flag warn" title="通电期间界面已到远端，该融深需复算">待复算</span>`
+      : r.final_depth_mm.toFixed(4);
+    let verdict;
+    if (r.depth_recompute) verdict = "↺ 退出判档";
+    else if (r.qualified) verdict = "✓ 合格";
+    else verdict = inBand ? "区间内" : "—";
     tr.innerHTML = `
       <td>${r.cutoff_s}</td>
-      <td>${r.final_depth_mm.toFixed(4)}</td>
-      <td>${r.front_at_end_mm.toFixed(4)}</td>
-      <td class="verdict ${r.qualified ? "ok" : "no"}">
-        ${r.qualified ? "✓ 合格" : (inBand ? "区间内" : "—")}
+      <td>${depthCell}</td>
+      <td>${frontCell}</td>
+      <td class="verdict ${r.qualified ? "ok" : (r.depth_recompute ? "recalc" : "no")}">
+        ${verdict}
       </td>`;
     tbody.appendChild(tr);
   }
+}
+
+function renderWarnings(boxId, warnings) {
+  const box = document.getElementById(boxId);
+  box.innerHTML = "";
+  if (!warnings || !warnings.length) {
+    box.classList.add("hidden");
+    return;
+  }
+  const h = document.createElement("h4");
+  h.textContent = "域长告警（按档位列出受影响读数）";
+  box.appendChild(h);
+  const ul = document.createElement("ul");
+  for (const w of warnings) {
+    const li = document.createElement("li");
+    li.textContent = w;
+    ul.appendChild(li);
+  }
+  box.appendChild(ul);
+  box.classList.remove("hidden");
 }
 
 function renderQualified(data) {
@@ -47,7 +78,8 @@ function renderQualified(data) {
     }
     qNote.textContent =
       `共 ${qs.length} 个合格档位（细档 dx=${data.fine.dx_mm} mm 判定），` +
-      "试验员按这些档位给定时器选档；断电后槽内热水继续融冰的最终融深已计入。";
+      "试验员按这些档位给定时器选档；断电后槽内热水继续融冰的最终融深已计入。" +
+      "通电期间界面已到达域远端的档位读数失真，已退出合格名单。";
   }
   qBox.classList.remove("hidden");
 }
@@ -100,12 +132,13 @@ function drawChart(fine, targetLo, targetHi) {
   ctx.beginPath();
   ys.forEach((y, i) => { i ? ctx.lineTo(X(xs[i]), Y(y)) : ctx.moveTo(X(xs[i]), Y(y)); });
   ctx.stroke();
-  // 数据点，合格点绿色
+  // 数据点：合格点绿色，需复算（通电到远端）点红色，其余蓝色
   ys.forEach((y, i) => {
     const ok = fine.rows[i].qualified;
-    ctx.fillStyle = ok ? "#1d7a3d" : "#0f5a8f";
-    ctx.beginPath(); ctx.arc(X(xs[i]), Y(y), ok ? 6 : 4, 0, Math.PI * 2); ctx.fill();
-    if (ok) {
+    const recalc = fine.rows[i].depth_recompute;
+    ctx.fillStyle = recalc ? "#b42318" : ok ? "#1d7a3d" : "#0f5a8f";
+    ctx.beginPath(); ctx.arc(X(xs[i]), Y(y), (ok || recalc) ? 6 : 4, 0, Math.PI * 2); ctx.fill();
+    if (ok || recalc) {
       ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
     }
   });
@@ -129,6 +162,8 @@ async function calculate() {
     document.getElementById("fine-dx").textContent = `dx = ${data.fine.dx_mm} mm`;
     renderTable("coarse-table", data.coarse.rows, payload.targetLo, payload.targetHi);
     renderTable("fine-table", data.fine.rows, payload.targetLo, payload.targetHi);
+    renderWarnings("coarse-warnings", data.coarse.warnings);
+    renderWarnings("fine-warnings", data.fine.warnings);
     renderQualified(data);
     drawChart(data.fine, payload.targetLo, payload.targetHi);
     setStatus(`完成：细档 ${data.fine.steps_per_case} 步/档，共 ${data.fine.row_count} 档。`);

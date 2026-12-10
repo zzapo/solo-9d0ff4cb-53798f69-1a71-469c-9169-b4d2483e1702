@@ -33,11 +33,13 @@ FIELDS = {
     "dxCoarse":  ("dxCoarse", float, 0.005, 2.0),
     "dxFine":    ("dxFine",   float, 0.002, 2.0),
     "endTime":   ("endTime",  float, 1.0,  1.0e5),
+    "domainLen": ("domainLen", float, 1.0, 1.0e4),
 }
 DEFAULTS = {
     "T1": 40.0, "tCool": 100.0, "T2": 5.0,
     "targetLo": 4.05, "targetHi": 4.18,
     "dxCoarse": 0.10, "dxFine": 0.05, "endTime": 300.0,
+    "domainLen": 12.0,
 }
 
 _solver_lock = threading.Lock()  # 串行化重计算，避免细档并发占满 CPU

@@ -54,6 +54,10 @@ struct CutoffResult {
     double finalDepth   = 0.0; // 最终融深（能量当量）mm
     double frontAtEnd   = 0.0; // endTime 时刻液相分数插值界面 mm（参考量，受网格锁影响）
     bool   qualified    = false; // 细档判定时是否落入目标区间
+    // 域长不足诊断：冰水界面在模拟期内是否推进到计算域远端（绝热截断边界）
+    double farEndArrivalTime = -1.0; // 界面首次到达远端的时刻 s；<0 表示 endTime 前未到达
+    bool   frontRecompute = false;  // 结束界面读数需放大域长复算
+    bool   depthRecompute = false;  // 最终融深读数需放大域长复算（通电期间已到远端）
 };
 
 // 一次完整扫描的结果

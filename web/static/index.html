@@ -38,6 +38,9 @@
         <label>模拟结束时刻 (s)
           <input type="number" step="10" min="30" name="endTime" value="300" required>
         </label>
+        <label>计算域长度 (mm)
+          <input type="number" step="0.1" min="1" name="domainLen" value="12" required>
+        </label>
         <label>粗档空间分辨率 (mm)
           <input type="number" step="0.01" min="0.005" name="dxCoarse" value="0.10" required>
         </label>
@@ -68,7 +71,8 @@
           <tbody></tbody>
         </table>
       </div>
-      <p class="note">粗档仅作对照，不参与合格判定。</p>
+      <div id="coarse-warnings" class="warn-box hidden"></div>
+      <p class="note">粗档仅作对照，不参与合格判定。标“待复算”的读数表示界面已推进到计算域远端，需放大域长后重算。</p>
     </div>
 
     <div class="panel fine">
@@ -83,9 +87,11 @@
           <tbody></tbody>
         </table>
       </div>
+      <div id="fine-warnings" class="warn-box hidden"></div>
       <div class="legend">
         <span class="swatch ok"></span> 落入目标融深区间
         <span class="swatch band"></span> 目标区间
+        <span class="swatch recalc"></span> 通电时界面已到远端，两读数待复算并退出判档
       </div>
     </div>
   </section>

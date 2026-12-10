@@ -31,6 +31,9 @@ typedef struct {
     double final_depth;  // 最终融深 mm
     double front_at_end; // 结束时刻界面（参考）mm
     int    qualified;    // 是否合格（1/0）
+    double far_end_arrival_time; // 界面首次到达域远端的时刻 s，<0 表示未到达
+    int    front_recompute; // 结束界面读数需放大 domain_len 复算（1/0）
+    int    depth_recompute; // 最终融深读数需复算（通电期间到达远端，1/0），该档退出合格名单
 } melt_row_t;
 
 typedef struct {

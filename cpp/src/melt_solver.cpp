@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace melt {
 
@@ -54,10 +55,14 @@ CutoffResult simulateCutoff(const CaseInput& in, double cutoffTime) {
 
     const long steps = std::lround(std::ceil(in.endTime / dt));
     const int  N     = static_cast<int>(std::ceil(in.domainLen / dx)) + 2;
+    const double gridEnd = (N - 1) * dx; // 最末格中心坐标 mm
 
     std::vector<double> h(N, 0.0);  // 比焓场，初值 0（冰，0 ℃）
     std::vector<double> T(N, 0.0);
     std::vector<double> hNew(N, 0.0);
+
+    // 冰水界面首次推进到远端截断边界的时刻（最末格焓离开初始值 0）
+    double farArrival = -1.0;
 
     for (long n = 0; n < steps; ++n) {
         const double t = n * dt;
@@ -85,6 +90,9 @@ CutoffResult simulateCutoff(const CaseInput& in, double cutoffTime) {
         hNew[N - 1] += r * c * (T[N - 2] - T[N - 1]);
 
         h.swap(hNew);
+
+        if (farArrival < 0.0 && h[N - 1] > 0.0)
+            farArrival = (n + 1) * dt;
     }
 
     // 能量当量融深：单位面积总焓 / L（等密度假设）
@@ -94,6 +102,7 @@ CutoffResult simulateCutoff(const CaseInput& in, double cutoffTime) {
 
     // 液相分数线性插值的瞬时界面（参考量）
     double front = 0.0;
+    bool transitionFound = false;
     for (int i = 0; i < N - 1; ++i) {
         const double fl = liquidFraction(h[i], L);
         const double fr = liquidFraction(h[i + 1], L);
@@ -102,14 +111,28 @@ CutoffResult simulateCutoff(const CaseInput& in, double cutoffTime) {
             double frac = den == 0.0 ? 0.0 : (1.0 - fl) / den;
             frac = std::min(1.0, std::max(0.0, frac));
             front = (i + frac) * dx;
+            transitionFound = true;
             break;
         }
     }
+    // 末格已被扰动但全程找不到液相/糊状过渡，说明界面已推进到远端
+    // （细网格下末格已完全熔化时旧实现会误报 0 mm）；按网格末端截断显示
+    if (!transitionFound && h[N - 1] > 0.0)
+        front = gridEnd;
 
     CutoffResult out;
     out.cutoffTime = cutoffTime;
     out.finalDepth = energyDepth;
     out.frontAtEnd = front;
+    out.farEndArrivalTime = farArrival;
+    if (farArrival >= 0.0) {
+        // 界面已到远端：结束界面读数必然失真，须放大域长复算
+        out.frontRecompute = true;
+        // 通电期间（壁面仍在定温注热）到达远端：绝热截断改变了壁面热流，
+        // 能量当量融深同样失真，两项读数均需复算
+        if (farArrival <= cutoffTime + 1e-12)
+            out.depthRecompute = true;
+    }
     return out;
 }
 
@@ -131,40 +154,34 @@ SweepResult runSweep(const CaseInput& in, bool markQualified) {
         const double cutoff = in.timerFirst + in.timerStep * k;
         CutoffResult row = simulateCutoff(in, cutoff);
         if (markQualified)
-            row.qualified = (row.finalDepth >= in.targetLo &&
+            // 通电期间界面已到达远端的档位，融深读数失真，退出合格名单；
+            // 断电后才到达远端的档位，仅结束界面待复算，最终融深照常参与判档
+            row.qualified = !row.depthRecompute &&
+                            (row.finalDepth >= in.targetLo &&
                              row.finalDepth <= in.targetHi);
         res.rows.push_back(row);
     }
 
-    // 远场完整性检查：最末端节点应保持初始焓 0，否则域太短
-    // 这里用最宽工况（最晚断电）的一次诊断模拟判断
-    {
-        const double lastCutoff =
-            in.timerFirst + in.timerStep * (in.timerCount - 1);
-        const double dx = in.dx, r = in.foNumber;
-        const double dt = r * dx * dx / in.mat.alpha;
-        const long steps = std::lround(std::ceil(in.endTime / dt));
-        const int N = res.cellCount;
-        std::vector<double> h(N, 0.0), T(N, 0.0), hNew(N, 0.0);
-        for (long n = 0; n < steps; ++n) {
-            const double t = n * dt;
-            for (int i = 0; i < N; ++i)
-                T[i] = temperatureOfEnthalpy(h[i], in.mat.c, in.mat.L);
-            hNew = h;
-            if (t < lastCutoff) {
-                const double Tw = (t < in.tCool) ? in.T1 : in.T2;
-                hNew[0] += r * in.mat.c * (T[1] - 2.0 * T[0] + (2.0 * Tw - T[0]));
-            } else {
-                hNew[0] += r * in.mat.c * (T[1] - T[0]);
-            }
-            for (int i = 1; i < N - 1; ++i)
-                hNew[i] += r * in.mat.c * (T[i - 1] - 2.0 * T[i] + T[i + 1]);
-            hNew[N - 1] += r * in.mat.c * (T[N - 2] - T[N - 1]);
-            h.swap(hNew);
-        }
-        if (std::fabs(h[N - 1]) > 1e-8)
+    // 域长诊断：按受影响档位与需复算读数逐项给出告警
+    auto fmtTime = [](double t) {
+        char buf[48];
+        std::snprintf(buf, sizeof(buf), "%g", t);
+        return std::string(buf);
+    };
+    for (const auto& row : res.rows) {
+        if (row.depthRecompute) {
             res.warnings.push_back(
-                "热扰动已到达计算域远端，domainLen 偏小，融深结果可能失真");
+                fmtTime(row.cutoffTime) + " s 档：冰水界面在通电期间（约 " +
+                fmtTime(row.farEndArrivalTime) +
+                " s）已到达计算域远端，结束界面与最终融深均需放大 domainLen 复算，"
+                "该档退出合格名单");
+        } else if (row.frontRecompute) {
+            res.warnings.push_back(
+                fmtTime(row.cutoffTime) + " s 档：冰水界面在断电后（约 " +
+                fmtTime(row.farEndArrivalTime) +
+                " s）到达计算域远端，结束界面读数需放大 domainLen 复算，"
+                "最终融深仍可用于合格判定");
+        }
     }
 
     return res;

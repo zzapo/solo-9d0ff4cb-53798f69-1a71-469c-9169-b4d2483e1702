@@ -56,9 +56,13 @@ void printSweep(const melt::SweepResult& sw, const char* label, int indent) {
         const auto& r = sw.rows[i];
         std::printf(
             "%*s{\"cutoff_s\": %.6g, \"final_depth_mm\": %.4f, "
-            "\"front_at_end_mm\": %.4f, \"qualified\": %s}%s\n",
+            "\"front_at_end_mm\": %.4f, \"qualified\": %s, "
+            "\"far_end_arrival_s\": %.6g, \"front_recompute\": %s, "
+            "\"depth_recompute\": %s}%s\n",
             indent + 4, "", r.cutoffTime, r.finalDepth, r.frontAtEnd,
-            r.qualified ? "true" : "false",
+            r.qualified ? "true" : "false", r.farEndArrivalTime,
+            r.frontRecompute ? "true" : "false",
+            r.depthRecompute ? "true" : "false",
             i + 1 == sw.rows.size() ? "" : ",");
     }
     std::printf("%*s],\n", indent + 2, "");
